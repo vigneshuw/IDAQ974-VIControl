@@ -1,0 +1,99 @@
+{
+  "electrodes": [
+    {
+      "number": 1,
+      "name": "Electrode 1",
+      "voltage_channel": 0,
+      "current_channel": 4,
+      "voltage": {
+        "scale": 8.0,
+        "offset": 0.0,
+        "unit": "V",
+        "raw_min": 0.0,
+        "raw_max": 10.0
+      },
+      "current": {
+        "scale": 75.0,
+        "offset": 0.0,
+        "unit": "A",
+        "raw_min": 0.0,
+        "raw_max": 4.0
+      }
+    },
+    {
+      "number": 2,
+      "name": "Electrode 2",
+      "voltage_channel": 1,
+      "current_channel": 5,
+      "voltage": {
+        "scale": 8.0,
+        "offset": 0.0,
+        "unit": "V",
+        "raw_min": 0.0,
+        "raw_max": 10.0
+      },
+      "current": {
+        "scale": 75.0,
+        "offset": 0.0,
+        "unit": "A",
+        "raw_min": 0.0,
+        "raw_max": 4.0
+      }
+    },
+    {
+      "number": 3,
+      "name": "Electrode 3",
+      "voltage_channel": 2,
+      "current_channel": 6,
+      "voltage": {
+        "scale": 8.0,
+        "offset": 0.0,
+        "unit": "V",
+        "raw_min": 0.0,
+        "raw_max": 10.0
+      },
+      "current": {
+        "scale": 75.0,
+        "offset": 0.0,
+        "unit": "A",
+        "raw_min": 0.0,
+        "raw_max": 4.0
+      }
+    },
+    {
+      "number": 4,
+      "name": "Electrode 4",
+      "voltage_channel": 3,
+      "current_channel": 7,
+      "voltage": {
+        "scale": 8.0,
+        "offset": 0.0,
+        "unit": "V",
+        "raw_min": 0.0,
+        "raw_max": 10.0
+      },
+      "current": {
+        "scale": 75.0,
+        "offset": 0.0,
+        "unit": "A",
+        "raw_min": 0.0,
+        "raw_max": 4.0
+      }
+    }
+  ],
+  "minimum_current_a": 5.0,
+  "minimum_resistance_samples": 100,
+  "plots": {
+    "waveform_seconds": 0.5,
+    "psd_window_seconds": 1.0,
+    "spectrogram_history_seconds": 20.0,
+    "spectrogram_nfft": 2048,
+    "spectrogram_overlap": 0.5,
+    "metrics_window_seconds": 1.0,
+    "metrics_history_seconds": 60.0,
+    "portrait_seconds": 1.0,
+    "portrait_max_points": 2000,
+    "frequency_presets_hz": [100.0, 500.0, 1000.0, 5000.0],
+    "default_frequency_hz": 1000.0
+  }
+}

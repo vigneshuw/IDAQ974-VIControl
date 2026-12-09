@@ -1,0 +1,10 @@
+{
+  "name" : "vi-auto-acq",
+  "version-string" : "1.0.0",
+  "builtin-baseline" : "9e593bb18ea69cc5095e012465dcd675a822ed0d",
+  "description" : "Advantech iDAQ acquisition, binary logging, and ZeroMQ streaming",
+  "dependencies" : [ "nlohmann-json", "zeromq", {
+    "name" : "cppzmq",
+    "version>=" : "4.11.0"
+  } ]
+}
