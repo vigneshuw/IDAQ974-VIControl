@@ -105,6 +105,7 @@ bool IdaqInterface::startStreaming() {
     {
         std::lock_guard lock(errorMutex_);
         lastError_.clear();
+        lastErrorWasConnectionFailure_ = false;
     }
     acquisitionFailed_.store(false);
     stoppedCallbackComplete_.store(false);
@@ -297,6 +298,11 @@ std::string IdaqInterface::lastError() const {
     return lastError_;
 }
 
+bool IdaqInterface::lastErrorWasConnectionFailure() const {
+    std::lock_guard lock(errorMutex_);
+    return lastErrorWasConnectionFailure_;
+}
+
 IdaqState IdaqInterface::state() const noexcept {
     return state_.load();
 }
@@ -475,7 +481,7 @@ bool IdaqInterface::configureController() {
     if (!config_.serverName.empty()) {
         if (!check(
                 controller_->Login(config_.serverName.c_str()),
-                "WaveformAiCtrl::Login")) {
+                "WaveformAiCtrl::Login", true)) {
             return false;
         }
         loggedIn_ = true;
@@ -488,7 +494,7 @@ bool IdaqInterface::configureController() {
         config_.moduleIndex);
     if (!check(
             controller_->setSelectedDevice(device),
-            "WaveformAiCtrl::setSelectedDevice")) {
+            "WaveformAiCtrl::setSelectedDevice", true)) {
         return false;
     }
 
@@ -931,18 +937,22 @@ void IdaqInterface::disposeController() {
     controller_ = nullptr;
 }
 
-bool IdaqInterface::check(ErrorCode code, const char* operation) {
+bool IdaqInterface::check(ErrorCode code, const char* operation, bool connectionOperation) {
     if (!BioFailed(code)) {
         return true;
     }
 
-    setError(std::string(operation) + " failed: " + describeError(code));
+    const bool connectionFailure = connectionOperation || code == ErrorDeviceNotOpened ||
+        code == ErrorDeviceNotExist || code == ErrorDeviceIoTimeOut ||
+        code == ErrorDeviceCommunicationFailed || code == ErrorEdgeNotFound;
+    setError(std::string(operation) + " failed: " + describeError(code), connectionFailure);
     return false;
 }
 
-void IdaqInterface::setError(std::string message) {
+void IdaqInterface::setError(std::string message, bool connectionFailure) {
     std::lock_guard lock(errorMutex_);
     lastError_ = std::move(message);
+    lastErrorWasConnectionFailure_ = connectionFailure;
 }
 
 void IdaqInterface::closeOutputFile() {

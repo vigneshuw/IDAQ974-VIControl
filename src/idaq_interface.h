@@ -186,6 +186,9 @@ public:
     /** @return A copy of the most recent error description. */
     [[nodiscard]] std::string lastError() const;
 
+    /** @return Whether the last failure was in device login, selection, or communication. */
+    [[nodiscard]] bool lastErrorWasConnectionFailure() const;
+
     /** @return The current acquisition lifecycle state. */
     [[nodiscard]] IdaqState state() const noexcept;
 
@@ -316,8 +319,8 @@ private:
     /** @return A unique arm-time filename for a triggered session. */
     std::filesystem::path makeTriggeredOutputPath() const;
 
-    bool check(ErrorCode code, const char* operation);
-    void setError(std::string message);
+    bool check(ErrorCode code, const char* operation, bool connectionOperation = false);
+    void setError(std::string message, bool connectionFailure = false);
     void closeOutputFile();
     static std::string describeError(ErrorCode code);
 
@@ -346,6 +349,7 @@ private:
     std::mutex callbackMutex_;
     std::mutex fileMutex_;
     std::string lastError_;
+    bool lastErrorWasConnectionFailure_ = false;
 
     std::atomic<bool> acquisitionFailed_{false};
     // Set only after onStopped() has finished draining its final sample count.
