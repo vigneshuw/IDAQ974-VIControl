@@ -13,6 +13,7 @@
 #include <bdaqctrl.h>
 #endif
 #include "zmq_data_streamer.h"
+#include "scan_averages.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -101,6 +102,7 @@ struct IdaqConfig {
 
     // Optional local PUB stream; binary file logging always remains enabled.
     ZmqStreamerConfig streaming;
+    std::size_t averageWindowScans{0}; ///< Zero disables the live scan averages.
 };
 
 /**
@@ -141,6 +143,12 @@ public:
      *         started or armed successfully.
      */
     bool startStreaming();
+
+    /** Check DAQNavi login and apply the configuration while acquisition is idle. */
+    bool initializeIdle();
+
+    /** Most recent full window of logged scans, if available this session. */
+    [[nodiscard]] std::optional<DaqScanAverage> latestScanAverage() const;
 
     /**
      * @brief Stops if necessary, flushes the file, and releases the session.
@@ -315,6 +323,7 @@ private:
 
     IdaqConfig config_;
     ZmqDataStreamer dataStreamer_;
+    DaqScanAverages scanAverages_;
     WaveformAiCtrl* controller_{nullptr};
     std::vector<double> sampleBuffer_;
     // Driver callbacks may end between channel scans. Values are assembled

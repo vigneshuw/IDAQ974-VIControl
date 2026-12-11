@@ -44,6 +44,18 @@ IdaqInterface::~IdaqInterface() {
     dataStreamer_.stop();
 }
 
+bool IdaqInterface::initializeIdle() {
+    if (state_.load() != IdaqState::Idle) {
+        setError("DAQ initialization requires an idle session.");
+        return false;
+    }
+    return initializeController();
+}
+
+std::optional<DaqScanAverage> IdaqInterface::latestScanAverage() const {
+    return scanAverages_.latest();
+}
+
 bool IdaqInterface::startStreaming() {
     if (state_.load() != IdaqState::Idle) {
         setError("A DAQ acquisition session is already active.");
@@ -97,6 +109,9 @@ bool IdaqInterface::startStreaming() {
     acquisitionFailed_.store(false);
     stoppedCallbackComplete_.store(false);
     streamEndReason_.store(ZmqSessionEndReason::Completed);
+    if (config_.averageWindowScans)
+        scanAverages_.reset(static_cast<std::size_t>(config_.channelCount),
+                            config_.averageWindowScans);
     valuesLogged_.store(0);
     partialFrameValuesDiscarded_.store(0);
     overruns_.store(0);
@@ -846,8 +861,11 @@ bool IdaqInterface::drainSamples(
         // File logging is authoritative. Publication happens only after the
         // same values are safely written, and enqueueSamples never performs
         // network I/O or blocks waiting for the analysis application.
-        dataStreamer_.enqueueSamples(std::span<const double>(
-            frameAssemblyBuffer_.data(), completeValueCount));
+        const auto completeScans = std::span<const double>(
+            frameAssemblyBuffer_.data(), completeValueCount);
+        if (config_.averageWindowScans)
+            scanAverages_.append(completeScans);
+        dataStreamer_.enqueueSamples(completeScans);
 
         frameAssemblyBuffer_.erase(
             frameAssemblyBuffer_.begin(),
