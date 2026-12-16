@@ -550,6 +550,23 @@ bool IdaqInterface::configureController() {
 }
 
 bool IdaqInterface::configurePfpPins() {
+    if (config_.acquisitionMode == AcquisitionMode::Manual) {
+        auto* conversion = controller_->getConversion();
+        auto* record = controller_->getRecord();
+        if (!conversion || !record || !controller_->getTrigger() || !controller_->getTrigger1() ||
+            controller_->getTrigger()->getSource() != SignalNone ||
+            controller_->getTrigger1()->getSource() != SignalNone ||
+            conversion->getClockSource() != SigInternalClock ||
+            conversion->getChannelStart() != config_.startChannel ||
+            conversion->getChannelCount() != config_.channelCount ||
+            conversion->getClockRate() != config_.clockRate ||
+            record->getSectionLength() != config_.sectionLength ||
+            record->getSectionCount() != 0 || record->getCycles() != 1) {
+            setError("Prepared AI settings differ from the software-start acquisition profile.");
+            return false;
+        }
+        if (!config_.exportSampleClockOnPfp1) return true;
+    }
     auto* device = controller_->getDevice();
     auto* pins = device ? device->getProgrammableSignals() : nullptr;
     if (!pins || pins->getLength() == 0) {
@@ -563,16 +580,10 @@ bool IdaqInterface::configurePfpPins() {
     }
     int pfp1 = -1;
     for (int i = 0; i < pins->getLength(); ++i) {
-        if (pins->getItem(i) == SigPFP0) directions[i] = SigInput;
         if (pins->getItem(i) == SigPFP1) pfp1 = i;
     }
     if (pfp1 < 0) {
         setError("DAQNavi did not expose PFP1.");
-        return false;
-    }
-    directions[pfp1] = SigInput;
-    if (!check(device->setProgrammableSignalsDirection(pins->getLength(), directions.data()),
-               "Set PFP input directions")) {
         return false;
     }
     // Prepare programs the iDAQ-841's trigger presets (start=PFP0, stop=PFP1).
@@ -604,8 +615,15 @@ bool IdaqInterface::configurePfpPins() {
             return false;
         }
         directions[pfp1] = SigOutput;
-        return check(device->setProgrammableSignalsDirection(pins->getLength(), directions.data()),
-                     "Enable PFP1 clock output");
+        if (!check(device->setProgrammableSignalsDirection(pins->getLength(), directions.data()),
+                   "Enable PFP1 clock output") ||
+            !check(device->getProgrammableSignalsDirection(pins->getLength(), directions.data()),
+                   "Read PFP1 clock direction")) return false;
+        if (directions[pfp1] != SigOutput || device->getRtEndpointXSource(SigPFP1) != source) {
+            setError("DAQNavi did not confirm PFP1 as the AI clock output.");
+            return false;
+        }
+        return true;
     }
     setError("DAQNavi did not advertise an acquisition clock route to PFP1.");
     return false;

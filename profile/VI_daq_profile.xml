@@ -73,7 +73,7 @@
             <Type>2</Type>
             <EnumType>SignalDrop</EnumType>
             <Tip>Gets or sets the signal source of trigger used by buffered AI or buffered AO sampling.</Tip>
-            <Value>822</Value>
+            <Value>0</Value>
         </Property>
         <Property ID="72">
             <Description>Trigger Action:</Description>
@@ -121,7 +121,7 @@
             <Type>2</Type>
             <EnumType>SignalDrop</EnumType>
             <Tip>Gets or sets the signal source of trigger used by buffered AI or buffered AO sampling.</Tip>
-            <Value>823</Value>
+            <Value>0</Value>
         </Property>
         <Property ID="77">
             <Description>Trigger Action:</Description>
@@ -169,7 +169,7 @@
             <Type>2</Type>
             <EnumType></EnumType>
             <Tip>Gets or sets the record section length.</Tip>
-            <Value>1024</Value>
+            <Value>2048</Value>
         </Property>
         <Property ID="391">
             <Description>Record Section Count:</Description>

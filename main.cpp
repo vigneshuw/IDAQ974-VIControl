@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
 
     config.startChannel = 0;
     config.channelCount = 8;
-    config.sectionLength = 1024;
+    config.sectionLength = 2048;
     config.clockRate = 10000.0;
 
     // Default to a hardware-gated session with the PFP1 output disabled.

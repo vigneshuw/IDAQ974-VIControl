@@ -58,7 +58,7 @@ The current VI recorder writes from the DAQNavi callback path. Throughput testin
 | DAQ-1 | Connect via DAQNavi to the selected Ethernet chassis and AI module. Load the profile before applying runtime overrides. Report setup and SDK errors to the caller. |
 | DAQ-2 | In software mode, disable hardware triggers. Start and stop through `startStreaming()` and `stopStreaming()` over the DAQNavi connection. |
 | DAQ-3 | In gate mode, use PFP0 as the source for both trigger junctions after each `Prepare()`. Use rising start and falling stop, with zero additional scan delay by default. Fail arming if the routes cannot be confirmed. |
-| DAQ-4 | With PFP1 clock export disabled, configure PFP1 as an input. With export enabled, use the internal acquisition clock, select a supported AI clock route, verify the route, and enable PFP1 output. Report a missing or rejected route. |
+| DAQ-4 | Software acquisition preserves pin directions when clock export is disabled. With export enabled, preserve PFP0 and set only PFP1 to the AI clock output. Verify its route and direction before starting. |
 | DAQ-5 | Assemble complete scans across SDK read boundaries. Append scans in channel order and report the number of final incomplete values discarded. |
 | DAQ-6 | On hardware stop, wait for the final callback to drain before reporting `HardwareStopped`. On software stop, wait up to five seconds for that callback and release acquisition before closing the file if the callback fails to complete. |
 | DAQ-7 | Report complete scans, logged channel values, incomplete final values, overruns, cache overflows, and the last error. Treat known acquisition or file failures as a failed session. |
