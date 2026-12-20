@@ -26,13 +26,7 @@
 
 /**
  * @file idaq_interface.h
- * @brief Public configuration and lifecycle API for VI_AutoAcq.
- *
- * IdaqInterface owns the DAQNavi controller, separates the persistent
- * controller lifetime from individual acquisition sessions, and writes raw
- * double-precision channel values to a binary file. The application selects
- * either immediate manual acquisition or PF0-start/PF1-stop acquisition
- * through IdaqConfig::acquisitionMode.
+ * @brief Public configuration, recording, and session status API for vi_daq.
  */
 
 /**
@@ -40,9 +34,9 @@
  */
 enum class IdaqState {
     Idle,             ///< No acquisition is prepared or running.
-    Armed,            ///< Waiting for the PF0 start edge.
+    Armed,            ///< Waiting for the configured hardware start edge.
     Acquiring,        ///< Samples are being acquired and written.
-    HardwareStopped,  ///< PF1 stopped acquisition; cleanup is still pending.
+    HardwareStopped,  ///< The hardware stop edge completed capture; cleanup is pending.
     Failed            ///< A DAQ or file operation failed.
 };
 
@@ -50,7 +44,7 @@ enum class IdaqState {
  * @brief Reports why waitForSessionEnd() returned.
  */
 enum class SessionEndReason {
-    HardwareStopped,  ///< The PF1 stop trigger completed the session.
+    HardwareStopped,  ///< The hardware stop trigger completed capture.
     Failed            ///< A DAQ, buffer, or file error ended the wait.
 };
 
@@ -62,66 +56,75 @@ enum class SessionEndReason {
  */
 struct IdaqConfig {
     // Connection and DAQNavi profile.
-    std::wstring serverName;
-    std::wstring deviceDescription;
-    std::wstring profilePath;
-    int moduleIndex{0};
+    std::wstring serverName; ///< DAQNavi server name for Ethernet login.
+    std::wstring deviceDescription; ///< DAQNavi analog-input device identifier.
+    std::wstring profilePath; ///< Navigator profile path. Empty skips profile load.
+    int moduleIndex{0}; ///< DAQNavi module index.
 
     // Acquisition mode chosen by the application.
-    AcquisitionMode acquisitionMode{AcquisitionMode::Pfp0Gate};
-    bool exportSampleClockOnPfp1{false};
+    AcquisitionMode acquisitionMode{AcquisitionMode::Pfp0Gate}; ///< Session start and stop policy.
+    bool exportSampleClockOnPfp1{false}; ///< Configure PFP1 as an AI clock output when enabled.
 
     // Manual mode writes to this fixed path and truncates an existing file.
-    std::filesystem::path outputPath{"daq_data.bin"};
+    std::filesystem::path outputPath{"daq_data.bin"}; ///< Output file in software mode.
 
-    // Triggered mode creates a new timestamped file for every PF0/PF1 cycle.
-    std::filesystem::path triggeredOutputDirectory{"."};
-    std::string triggeredOutputPrefix{"vi_daq"};
+    // Hardware-triggered modes create a timestamped file when armed.
+    std::filesystem::path triggeredOutputDirectory{"."}; ///< Output directory in hardware modes.
+    std::string triggeredOutputPrefix{"vi_daq"}; ///< Prefix for timestamped filenames.
 
-    // Hardware-trigger routing and edge selection.
+    // Source and edge fields apply to legacy mode. Both modes use the delays.
     Automation::BDaq::SignalDrop startTriggerSource{
-        Automation::BDaq::SigPFP0};
+        Automation::BDaq::SigPFP0}; ///< Legacy start source.
     Automation::BDaq::SignalDrop stopTriggerSource{
-        Automation::BDaq::SigPFP1};
+        Automation::BDaq::SigPFP1}; ///< Legacy stop source.
     Automation::BDaq::ActiveSignal startTriggerEdge{
-        Automation::BDaq::RisingEdge};
+        Automation::BDaq::RisingEdge}; ///< Legacy start edge.
     Automation::BDaq::ActiveSignal stopTriggerEdge{
-        Automation::BDaq::RisingEdge};
-    int startTriggerDelayCount{0};
-    int stopTriggerDelayCount{0};
+        Automation::BDaq::RisingEdge}; ///< Legacy stop edge.
+    int startTriggerDelayCount{0}; ///< Scans to delay hardware start.
+    int stopTriggerDelayCount{0}; ///< Scans to delay hardware stop.
 
     // Shared hardware debounce time for the iDAQ chassis PFP inputs. DAQNavi
     // expresses this value in seconds; 10 ms safely accepts a 200 ms pulse.
-    double pfpNoiseFilterBlockTimeSeconds{0.010};
+    double pfpNoiseFilterBlockTimeSeconds{0.010}; ///< Shared PFP filter time in seconds.
 
     // Analog-input scan and driver-buffer settings.
-    int startChannel{0};
-    int channelCount{8};
-    int sectionLength{4096};
-    double clockRate{10000.0};
+    int startChannel{0}; ///< First physical channel.
+    int channelCount{8}; ///< Number of values per complete scan.
+    int sectionLength{4096}; ///< Scans per SDK record section.
+    double clockRate{10000.0}; ///< Requested scans per second.
 
     // Optional local PUB stream; binary file logging always remains enabled.
-    ZmqStreamerConfig streaming;
+    ZmqStreamerConfig streaming; ///< Optional publisher settings.
     std::size_t averageWindowScans{0}; ///< Zero disables the live scan averages.
 };
 
 /**
  * @brief Owns one iDAQ connection and one acquisition session at a time.
  *
- * @details The object keeps the DAQNavi controller logged in while individual
- * sessions are prepared, started, finalized, and released. Manual sessions
- * start immediately and use a fixed output path. Triggered sessions arm on
- * startStreaming(), begin on PF0, end on PF1, and use a unique timestamped
- * path. Successfully logged values can also be copied to an asynchronous
- * ZeroMQ publisher. Driver callbacks perform bounded sample draining and
- * publish lifecycle state; application-thread functions own file finalization
- * and DAQ cleanup.
+ * @details Owns the SDK controller, callback registrations, output file,
+ * and optional publisher. Configuration is stored by value. SDK resources
+ * are released by the instance. Returned strings, paths, and telemetry
+ * snapshots are caller-owned values.
+ *
+ * Serialize lifecycle operations and keep the instance alive for every call.
+ * Status and telemetry can be read during acquisition. Call stopStreaming()
+ * to check finalization before destroying the instance.
+ *
+ * @code{.cpp}
+ * config.acquisitionMode = AcquisitionMode::Manual;
+ * IdaqInterface daq(config);  // config includes a device and a new output path
+ * if (!daq.startStreaming()) throw std::runtime_error(daq.lastError());
+ * // Keep the session running until your application requests stop.
+ * if (!daq.stopStreaming()) throw std::runtime_error(daq.lastError());
+ * @endcode
  */
 class IdaqInterface {
 public:
     /**
      * @brief Stores the configuration used for all sessions.
-     * @param config Connection, sampling, output, and trigger settings.
+     * @param config Settings copied or moved into the instance.
+     * @throws std::bad_alloc If required allocations fail.
      */
     explicit IdaqInterface(IdaqConfig config);
 
@@ -136,24 +139,30 @@ public:
     /**
      * @brief Starts a manual acquisition or arms a triggered session.
      *
-     * Manual mode begins sampling immediately. Pf0StartPf1Stop mode waits for
-     * PF0 after the controller has been started.
-     *
-     * @return true when the optional publisher and DAQ controller were
-     *         started or armed successfully.
+     * @pre The instance is idle. Manual mode opens outputPath with truncation.
+     * @return true when the SDK accepts start or arm. On false, inspect lastError().
+     * @throws std::bad_alloc If required allocations fail.
      */
     bool startStreaming();
 
-    /** Check DAQNavi login and apply the configuration while acquisition is idle. */
+    /**
+     * @brief Applies the baseline DAQNavi configuration without starting capture.
+     * @return true when initialization succeeds or a configured handle is reused.
+     *         On false, inspect lastError().
+     */
     bool initializeIdle();
 
-    /** Most recent full window of logged scans, if available this session. */
+    /**
+     * @brief Reads the latest complete window of logged-scan averages.
+     * @return An owned snapshot, or std::nullopt if disabled or no window is complete.
+     * @throws std::bad_alloc If allocating the copy fails.
+     */
     [[nodiscard]] std::optional<DaqScanAverage> latestScanAverage() const;
 
     /**
      * @brief Stops if necessary, flushes the file, and releases the session.
      *
-     * A PF1-stopped session is not stopped a second time. The controller login
+     * A hardware-stopped session goes directly to finalization. The controller login
      * remains active so triggered mode can arm the next session quickly. When
      * Stop() is issued, this function waits for the driver's stopped callback
      * to drain any final samples before it closes the output file.
@@ -196,12 +205,10 @@ public:
     [[nodiscard]] std::filesystem::path currentOutputPath() const;
 
     /**
-     * @brief Waits for PF1 or a session failure in triggered mode.
-     *
-     * Calling this in Manual mode returns Failed immediately and records an
-     * explanatory error instead of blocking forever.
-     *
-     * @return HardwareStopped after PF1, or Failed after an error/misuse.
+     * @brief Waits for completion or failure in a hardware-triggered session.
+     * @pre A hardware session has been successfully armed. The wait is unbounded.
+     * @return HardwareStopped after the hardware stop, or Failed after an error.
+     *         Manual mode returns Failed and sets lastError().
      */
     [[nodiscard]] SessionEndReason waitForSessionEnd();
 
@@ -254,7 +261,7 @@ private:
         void* userParam);
 
     /**
-     * @brief Drains tail samples and reports completion after PF1 or Stop().
+     * @brief Drains tail samples and reports completion after a hardware stop or Stop().
      * @param sender WaveformAiCtrl that owns any final driver data.
      * @param args Event details; Count may contain unwritten tail values.
      * @param userParam IdaqInterface instance registered with the SDK.

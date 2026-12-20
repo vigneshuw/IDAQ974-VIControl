@@ -33,7 +33,7 @@ struct ZmqStreamerConfig {
  */
 struct ZmqSessionInfo {
     std::filesystem::path outputPath;  ///< Authoritative binary log path.
-    AcquisitionMode acquisitionMode;  ///< Manual or PF0/PF1 operation.
+    AcquisitionMode acquisitionMode;  ///< Software or hardware trigger mode.
     int startChannel{0};  ///< Physical number of the first channel.
     int channelCount{0};  ///< Interleaved values in each sample frame.
     double sampleRateHz{0.0};  ///< Sample frames per second, per channel.
@@ -56,12 +56,12 @@ enum class ZmqSessionEndReason {
  * counters are also included in each session_end control message.
  */
 struct ZmqStreamStats {
-    std::uint64_t valuesAccepted{0};
-    std::uint64_t batchesFormed{0};
-    std::uint64_t batchesPublished{0};
-    std::uint64_t batchesDropped{0};
-    std::uint64_t sendErrors{0};
-    std::uint64_t incompleteFrameValues{0};
+    std::uint64_t valuesAccepted{0}; ///< Channel values copied into the accumulator.
+    std::uint64_t batchesFormed{0}; ///< Data messages formed from the accumulator.
+    std::uint64_t batchesPublished{0}; ///< Data messages accepted by the local PUB socket.
+    std::uint64_t batchesDropped{0}; ///< Data messages discarded by the queue or send path.
+    std::uint64_t sendErrors{0}; ///< Publisher send failures and exceptions.
+    std::uint64_t incompleteFrameValues{0}; ///< Trailing values discarded by the publisher.
 };
 
 /**
@@ -93,15 +93,17 @@ public:
 
     /**
      * @brief Resets batching state and queues a session_start message.
-     * @param session Output, mode, channel, and sample-rate metadata.
+     * @param session Output, mode, channel, and sample-rate metadata copied
+     *        by the publisher. Keep it valid for this call.
      * @return true when disabled or a valid running session was created.
      */
     bool beginSession(const ZmqSessionInfo& session);
 
     /**
      * @brief Adds interleaved values without performing network I/O.
-     * @param values Newly logged channel values; callback chunk boundaries do
-     *        not need to match batch or frame boundaries.
+     * @param values Borrowed interleaved channel values. Keep the span valid
+     *        for this call. The publisher copies accepted values and supports
+     *        partial batches and scans across calls.
      *
      * This function never throws. A full queue drops its oldest data batch so
      * the DAQ callback can continue and the subscriber remains near real-time.

@@ -6,31 +6,9 @@
 binary log so a separate local process can run FFT, STFT, visualization, or
 quality analysis with low latency.
 
-The two output paths have deliberately different guarantees:
+The binary file is authoritative. ZeroMQ publication is optional and best-effort once acquisition starts. The publisher works with all acquisition modes and defaults to disabled in the library and standalone recorder. Enable it in the caller configuration before constructing the DAQ.
 
-- The binary file is authoritative. A file failure fails the DAQ session.
-- ZeroMQ PUB/SUB is best-effort. A slow or absent subscriber never blocks the
-  DAQ callback and never prevents successfully retrieved values from being
-  logged.
-
-Streaming works in both manual and PF0-start/PF1-stop acquisition modes.
-
-## Dependencies and build
-
-The `vcpkg.json` manifest declares `zeromq`, `cppzmq`, and `nlohmann-json`.
-Configure CMake with a vcpkg toolchain. The current CLion profile uses the
-64-bit Visual Studio toolset, and vcpkg copies required runtime DLLs beside the
-application:
-
-```powershell
-cmake -S . -B cmake-build-debug `
-  -DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake `
-  -DVCPKG_TARGET_TRIPLET=x64-windows
-cmake --build cmake-build-debug
-```
-
-The Advantech `biodaq.dll` is still loaded dynamically and must match the
-application architecture.
+Build with the standard project dependencies. Install the Python dependencies separately if you use a subscriber. [Build instructions](../README.md#build-on-ubuntu)
 
 ## Configuration
 
@@ -74,7 +52,7 @@ full, the oldest unpublished data batch is discarded so the subscriber remains
 near-real-time. Session control messages are not discarded. Sequence numbers
 allow the subscriber to detect missing batches.
 
-The publisher remains bound between repeated PF0/PF1 sessions. Each session has
+The publisher remains bound between repeated hardware-triggered sessions. Each session has
 its own identifier, sequence numbering, accumulator, and metadata.
 
 ## Batch formation
@@ -97,7 +75,7 @@ DAQ callback boundaries do not need to match message boundaries. For example,
 a 1,024-frame callback produces one 1,000-frame message and carries 24 frames
 into the next batch.
 
-At manual stop or PF1, all remaining complete frames are sent with
+At session finalization, the publisher queues any remaining complete frames with
 `partial: true`. The acquisition interface assembles callback fragments before
 logging or publication. Values left in an incomplete final multi-channel frame
 are counted and omitted from both destinations so file and wire layouts remain
@@ -169,14 +147,14 @@ data message therefore repeats all fields required to decode its payload.
 
 Install the console analysis dependencies:
 
-```powershell
+```sh
 python -m pip install pyzmq numpy
 ```
 
 Start the console subscriber:
 
-```powershell
-python test/zmq_fft_subscriber.py
+```sh
+python tests/zmq_fft_subscriber.py
 ```
 
 The subscriber validates the schema and payload size, reshapes each payload,
@@ -196,14 +174,14 @@ frames = samples.reshape(metadata["frame_count"],
 
 Install the GUI analysis dependencies from the project root:
 
-```powershell
-python -m pip install -r test/requirements-zmq-fft-gui.txt
+```sh
+python -m pip install -r tests/requirements-zmq-fft-gui.txt
 ```
 
 The DAQ publisher may already be streaming when the viewer is started:
 
-```powershell
-python test/zmq_fft_plotter.py
+```sh
+python tests/zmq_fft_plotter.py
 ```
 
 The dashboard interprets the eight synchronized inputs as four electrode
@@ -216,7 +194,7 @@ voltage/current pairs:
 | 3 | CH2 | CH6 |
 | 4 | CH3 | CH7 |
 
-`test/vi_monitor_config.json` supplies the channel map and sensor calibration.
+`tests/vi_monitor_config.json` supplies the channel map and sensor calibration.
 The supplied configuration converts the DAQ input voltages with:
 
 ```text
@@ -268,12 +246,12 @@ samples are excluded from the statistic and add `RANGE` to the annotation.
 
 Common options are:
 
-```powershell
-python test/zmq_fft_plotter.py `
-  --config test/vi_monitor_config.json `
-  --window-seconds 1.0 `
-  --update-ms 100 `
-  --max-frequency-hz 1000 `
+```sh
+python tests/zmq_fft_plotter.py \
+  --config tests/vi_monitor_config.json \
+  --window-seconds 1.0 \
+  --update-ms 100 \
+  --max-frequency-hz 1000 \
   --initial-electrode 3
 ```
 
@@ -291,7 +269,7 @@ on opposite sides of missing data must not be combined. A new session or
 changed layout performs the same reset.
 
 At `session_end`, every plot and resistance value remains frozen. The same
-viewer automatically resets when the next manual or PF0/PF1-triggered session
+viewer automatically resets when the next session
 begins. Closing the dashboard disconnects only the Python subscriber and does
 not stop the DAQ.
 
@@ -301,8 +279,8 @@ logging continues whether the viewer is running, stopped, or missing batches.
 
 Run the Python component tests with:
 
-```powershell
-python -m unittest discover -s test -p "test_*.py"
+```sh
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## Counters and failure behavior
@@ -329,13 +307,12 @@ session. Runtime ZeroMQ failures leave the binary logging path operational.
 
 - **Cannot bind endpoint:** ensure no other publisher owns port 5555, or select
   a different loopback port in both applications.
-- **CMake cannot find cppzmq:** configure with the vcpkg toolchain and the same
-  Visual Studio x64 triplet used by the application.
+- **CMake cannot find cppzmq:** run `./install-ubuntu-deps.sh` on Ubuntu. On Windows use the vcpkg toolchain and the application triplet.
 - **Subscriber receives nothing:** confirm the endpoint and topic match
   exactly and check publisher health in application output. Either Python
   subscriber may be started before or during an active DAQ session.
 - **Plot window does not open:** install the packages from
-  `test/requirements-zmq-fft-gui.txt` and confirm the Python installation
+  `tests/requirements-zmq-fft-gui.txt` and confirm the Python installation
   includes Tk support.
 - **Sequence gaps:** the subscriber or publisher queue could not keep up.
   Reduce analysis cost, increase the queue cautiously, or move FFT work off the

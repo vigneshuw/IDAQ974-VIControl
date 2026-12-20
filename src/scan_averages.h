@@ -8,16 +8,26 @@
 #include <span>
 #include <vector>
 
+/** @brief Owned snapshot of one complete averaging window. */
 struct DaqScanAverage {
-    std::vector<double> channels;
-    std::uint64_t sequence = 0;
-    std::chrono::steady_clock::time_point receivedAt;
+    std::vector<double> channels; ///< Per-channel means in logged scan order.
+    std::uint64_t sequence = 0; ///< One-based window number for a session.
+    std::chrono::steady_clock::time_point receivedAt; ///< Host time of append processing.
 };
 
-// One producer gets complete, interleaved scans. Readers only lock when a
-// complete window is exchanged. Storage is allocated before sampling starts.
+/**
+ * @brief Accumulates complete non-overlapping windows for one producer.
+ * @details The producer serializes reset() and append(). Concurrent readers may
+ * call latest() while the object remains alive.
+ */
 class DaqScanAverages {
 public:
+    /**
+     * @brief Resets the accumulator and invalidates the previous snapshot.
+     * @param channels Positive channel count in each interleaved scan.
+     * @param scansPerWindow Positive number of scans per average.
+     * @throws std::bad_alloc If allocating channel storage fails.
+     */
     void reset(std::size_t channels, std::size_t scansPerWindow) {
         std::lock_guard lock(mutex_);
         sums_.assign(channels, 0.0);
@@ -27,6 +37,12 @@ public:
         scans_ = 0;
     }
 
+    /**
+     * @brief Adds complete scans and publishes each completed window.
+     * @param values Borrowed interleaved values used only for this call.
+     * @pre reset() has supplied positive dimensions. The span length is a
+     * multiple of the configured channel count.
+     */
     void append(std::span<const double> values) {
         const auto receivedAt = std::chrono::steady_clock::now();
         const auto channels = sums_.size();
@@ -45,6 +61,10 @@ public:
         }
     }
 
+    /**
+     * @return An owned copy of the most recent complete window, if available.
+     * @throws std::bad_alloc If allocating the copy fails.
+     */
     std::optional<DaqScanAverage> latest() const {
         std::lock_guard lock(mutex_);
         return latest_.sequence ? std::optional(latest_) : std::nullopt;

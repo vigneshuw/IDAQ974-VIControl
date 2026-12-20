@@ -3,14 +3,14 @@
 **Project** · Smart Melting / Self-Driving Lab (UW–Madison)  
 **Component** · `vi_daq`, the C++ voltage and current acquisition and recording library  
 **Host** · Edge PC (HP Z2 Mini G1i, Ubuntu), source root `~/SmartMelting/Firmware/IDAQ974-VIControl`  
-**Status** · Draft v0.1 (2026-12-08). Linux build and driver setup verified. Live acquisition and timing acceptance are pending.
+**Status** · Linux build, driver setup, and live Case 2 acquisition verified. Case 1 gate acceptance and exact Case 2 clock timing remain pending.
 
 ## 1. Purpose and scope
 
-`vi_daq` acquires voltage and current signals from the Advantech iDAQ-841 in an Ethernet-connected iDAQ-974 chassis. It records complete multichannel scans as binary data on the Edge PC SSD. The standalone `VI_AutoAcq` executable exercises the same library that a future acquisition controller will link alongside `c350`.
+`vi_daq` acquires voltage and current signals from the Advantech iDAQ-841 in an Ethernet-connected iDAQ-974 chassis. It records complete multichannel scans as binary data on the Edge PC SSD. The standalone `VI_AutoAcq` executable exercises the same library that AcquisitionController links alongside `c350`.
 
 - **v1** · Software start and stop over Ethernet, PFP0 rising/falling gate, optional PFP1 sample-clock output, binary recording, and session diagnostics.
-- **Later integration** · Coordinated melt cycles, shared run metadata, and camera alignment using a measured timing reference.
+- **Case 2 integration** · AcquisitionController coordinates melt cycles and writes shared run metadata. Exact frame-to-scan timing remains an acceptance item.
 - **Deferred** · Adaptive control and live analysis. ZeroMQ publishing is available as an optional data feed and defaults to off.
 
 ## 2. Hardware and host baseline
@@ -21,10 +21,10 @@
 | SDK identifiers | `IDAQ974Bid00` and `iDAQ-841,BID#1` | Standalone defaults. Match to the bench hardware. |
 | Sampling | Channels 0–7 at 10,000 scans/s, or 10 kS/s per channel | Requested configuration. Measure on hardware. |
 | PFP0 | Programmable timing input used for the gate | Routing implemented. Edge behavior requires bench verification. |
-| PFP1 | Output driver disabled by default. Optional AI clock output. | Routing implemented. Frequency and pulse count require bench verification. |
+| PFP1 | Optional AI clock output. The disabled setting skips output configuration. | Routing implemented. Frequency and pulse count require bench verification. |
 | Linux | Ubuntu 26.04.1 x86-64, kernel `7.0.0-44-generic`, DAQNavi package `20261016_64bit` | Signed `biokernbase` and `bioidaq` loaded. Both DAQNavi services running. |
 
-The PLC signal must be conditioned for the iDAQ PFP input. The C350 Case 1 wiring uses a 24 V PLC output and a level shifter on the DAQ branch. See the hardware setup references before connecting either clock or gate wiring. [Acquisition and wiring notes](../acquisition_modes.md) · [C350 functional specification](../../../C350CameraControl/Docs/ImplementationSpec/FUNCTIONAL_SPEC.md)
+The PLC signal must be conditioned for the iDAQ PFP input. The C350 Case 1 wiring uses a 24 V PLC output and a level shifter on the DAQ branch. See the hardware setup references before connecting either clock or gate wiring. [Acquisition and wiring notes](../acquisition_modes.md) · [C350 functional specification](../../../C350CameraControl/docs/ImplementationSpec/FUNCTIONAL_SPEC.md)
 
 ## 3. Synchronization model
 
@@ -36,9 +36,9 @@ The DAQ reconstructs relative sample time as `scan_index / sample_rate_hz`. The 
 
 ### 3.2 Case 2 — DAQ sample clock on camera Line0
 
-The planned controller receives cycle start and end through Moxa. It arms the camera with the DAQ clock stopped, starts the DAQ over Ethernet, and routes PFP1 to camera Line0 through the appropriate interface. At cycle end it stops the DAQ, then drains and finalizes the camera with the DAQ's complete scan count.
+AcquisitionController receives cycle start and end through Moxa. It arms the camera with the DAQ clock stopped, starts the DAQ over Ethernet, and routes PFP1 to camera Line0 through the appropriate interface. At cycle end it stops the DAQ, then drains and finalizes the camera with the DAQ's complete scan count.
 
-At a verified 10,000 rising edges/s and camera divisor 100, the target is 100 frames/s. Acceptance requires one PFP1 edge per recorded scan, the first frame trigger at pulse 100, and counter reset across runs. Exposure delay is a separate measurement. See the C350 Case 2 specification for the camera-side recording and count checks. [C350 Case 2](../../../C350CameraControl/Docs/ImplementationSpec/FUNCTIONAL_SPEC.md#12-case-2--daq-sample-clock-on-line0)
+At a verified 10,000 rising edges/s and camera divisor 100, the target is 100 frames/s. Acceptance requires one PFP1 edge per recorded scan, the first frame trigger at pulse 100, and counter reset across runs. Exposure delay is a separate measurement. See the C350 Case 2 specification for the camera-side recording and count checks. [C350 Case 2](../../../C350CameraControl/docs/ImplementationSpec/FUNCTIONAL_SPEC.md#12-case-2--daq-sample-clock-on-line0)
 
 ## 4. Architecture
 
@@ -81,6 +81,8 @@ Add `--pfp1-clock` to either standalone mode to request clock output. The legacy
 | `IdaqConfig` | Device, profile, sampling, trigger, output path, and publisher settings |
 | `startStreaming()` | Prepare hardware, open the file, then start software acquisition or arm a hardware session |
 | `waitForSessionEnd()` | Wait in hardware-triggered mode for `HardwareStopped` or `Failed` |
+| `initializeIdle()` | Connect and apply the baseline without preparing a session or opening a file |
+| `latestScanAverage()` | Copy the last complete logged-scan average when enabled |
 | `stopStreaming()` | Stop when needed, finalize output, release the acquisition, and return to `Idle` |
 | `state()`, `currentOutputPath()`, `lastError()` | Report session status and diagnostics |
 | `framesLogged()`, `valuesLogged()`, `partialFrameValuesDiscarded()`, `overrunCount()`, `cacheOverflowCount()` | Report recording and loss counts |
@@ -96,11 +98,11 @@ Software sessions go from `Idle` to `Acquiring`, then return to `Idle` after cle
 
 ## 8. Build and deployment
 
-Build `vi_daq` as a C++20 static CMake target and link it into `VI_AutoAcq` or another CMake consumer. Install the Ubuntu build packages with `install-ubuntu-deps.sh` and install the Advantech DAQNavi SDK and driver separately. The CLI build copies the profile into `profile/` beside the executable. On the Edge PC, both DAQNavi services and the required driver modules must be running before hardware tests. [Linux setup and dependency instructions](../README.md#linux)
+Build `vi_daq` as a C++20 static CMake target and link it into `VI_AutoAcq` or another CMake consumer. Install the Ubuntu build packages with `install-ubuntu-deps.sh` and install the Advantech DAQNavi SDK and driver separately. The CLI build copies the profile into `profile/` beside the executable. On the Edge PC, both DAQNavi services and the required driver modules must be running before hardware tests. [Linux setup and dependency instructions](../../README.md#build-on-ubuntu)
 
 ## 9. Conventions shared with the C350 library
 
-The future acquisition controller owns the shared `run_id`, SSD run directory, and `run.json`. Use `vi.bin` for the VI data and `camera/` for the camera files. The DAQ metadata should include `daq.start_trigger`, `daq.fs`, `daq.samples`, and `daq.clock_out`, plus channel order, loss counts, and completion status. Use monotonic nanoseconds for host timing and record a realtime/monotonic pair for correlation. The standalone recorder currently writes the binary file and reports counts through the API and CLI. [C350 shared conventions](../../../C350CameraControl/Docs/ImplementationSpec/FUNCTIONAL_SPEC.md#9-conventions-shared-with-the-daq-library)
+AcquisitionController owns the shared `run_id`, SSD run directory, and `run.json`. Use `vi.bin` for the VI data and `camera/` for the camera files. See the controller recording guide for the current manifest and alignment workflow. Keep the clock settings, channel order, loss counts, and completion status with the recording. The standalone recorder currently writes the binary file and reports counts through the API and CLI. [C350 shared conventions](../../../C350CameraControl/docs/ImplementationSpec/FUNCTIONAL_SPEC.md#9-conventions-shared-with-the-daq-library)
 
 ## 10. Implementation plan and verification
 
@@ -108,10 +110,10 @@ The future acquisition controller owns the shared `run_id`, SSD run directory, a
 |---|---|---|
 | Linux foundation | Clean CLion Debug build from system packages and DAQNavi. Static library links into a separate CMake consumer. ZeroMQ test passes. | Verified |
 | Driver and service setup | Both kernel modules load with Secure Boot enabled. Both DAQNavi services run. | Verified |
-| Software acquisition | Run `VI_AutoAcq --software`. Record about 10 s to a new absolute SSD filename. Verify the file is `framesLogged() × 64` bytes at eight channels, with roughly 100,000 scans and zero overruns or cache overflows. | Pending bench test |
+| Software acquisition | Run `VI_AutoAcq --software`. Record about 10 s to a new absolute SSD filename. Verify the file is `framesLogged() × 64` bytes at eight channels, with roughly 100,000 scans and zero overruns or cache overflows. | Software capture verified with AcquisitionController. Standalone procedure remains a bench check. |
 | PFP0 gate | Use a known high interval, verify start and finalization on the respective edges, then repeat after re-arm and verify two valid files. | Pending bench test |
-| PFP1 timing | With `--pfp1-clock`, measure the expected 100 µs period at 10 kHz. Check clock idle/stop behavior and compare rising-edge counts with recorded scans. Confirm the default setting leaves PFP1 undriven. | Pending bench test |
-| Combined recording | Check gate alignment for Case 1 or camera frame count and counter phase for Case 2. Exercise both writers on the intended SSD and check both streams for loss. | Future integration |
+| PFP1 timing | With `--pfp1-clock`, measure the expected 100 µs period at 10 kHz. Check clock idle/stop behavior and compare rising-edge counts with recorded scans. Record the pin state with clock export disabled and after a prior clock-export run. | Pending bench test |
+| Combined recording | Check gate alignment for Case 1 or camera frame count and counter phase for Case 2. Exercise both writers on the intended SSD and check both streams for loss. | Case 2 paired arc-off recording verified through the PLC HMI. Exact frame-to-scan timing and Case 1 gate alignment remain open. See the [commissioning results](../../../AcquisitionController/docs/CASE2_COMMISSIONING.md). |
 
 ## 11. Open items
 
